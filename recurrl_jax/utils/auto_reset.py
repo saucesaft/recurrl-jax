@@ -1,6 +1,8 @@
 import jax
 import jax.numpy as jnp
 
+from recurrl_jax.utils.physics import tree_map_batched
+
 
 def sparse_auto_reset(reset_fn, reset_args, done, next_state, max_resets):
     """auto-reset only the envs flagged in ``done``.
@@ -18,6 +20,9 @@ def sparse_auto_reset(reset_fn, reset_args, done, next_state, max_resets):
     done:       bool (num_envs,)
     next_state: batched state pytree (leading axis num_envs)
     max_resets: static int, envs reset per chunk
+
+    warp physics leaves shared by the whole batch (contact pool) are left as
+    in next_state; they are rebuilt on the next physics step.
     """
     num_envs = done.shape[0]
     max_resets = max(1, min(int(max_resets), num_envs))
@@ -29,7 +34,7 @@ def sparse_auto_reset(reset_fn, reset_args, done, next_state, max_resets):
         idx = jnp.nonzero(pending, size=max_resets, fill_value=num_envs)[0]
         args = jax.tree_util.tree_map(lambda a: a[jnp.minimum(idx, num_envs - 1)], reset_args)
         fresh = jax.vmap(reset_fn)(*args)
-        state = jax.tree_util.tree_map(lambda n, f: n.at[idx].set(f.astype(n.dtype), mode='drop'), state, fresh)
+        state = tree_map_batched(lambda n, f: n.at[idx].set(f.astype(n.dtype), mode='drop'), state, fresh)
         return state, pending.at[idx].set(False, mode='drop')
 
     state, _ = jax.lax.while_loop(lambda carry: jnp.any(carry[1]), reset_chunk, (next_state, done))
