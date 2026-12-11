@@ -7,3 +7,7 @@ cmd_scale: 1.0
 cmd_min_speed: 0.0
 cmd_scale_curriculum_steps: 20000000
 curriculum_ep_len_threshold: 100
+# physics backend: jax (default) | warp (MuJoCo Warp, NVIDIA GPUs only)
+impl: jax
+nacon_per_env: null  # warp contact budget per env; null = mujoco_warp's guess
+njmax: null          # warp constraint rows per env; null = mujoco_warp's guess

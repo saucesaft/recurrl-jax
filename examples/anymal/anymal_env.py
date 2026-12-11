@@ -11,6 +11,7 @@ from brax import math
 from ml_collections import config_dict
 
 from examples.anymal.mjx_env_base import MjxEnv, State
+from recurrl_jax.utils import physics
 from examples.anymal.domain_randomization_model import AnymalDRConfig, DEFAULT_DR
 import examples.anymal.rewards as R
 
@@ -284,6 +285,8 @@ class DiffAnymal(MjxEnv):
         reward, done = jp.zeros(2)
         metrics = {k: state_info['reward_tuple'][k] for k in state_info['reward_tuple']}
         metrics.update({'term_height': jp.zeros(()), 'term_invalid': jp.zeros(()), 'term_flip': jp.zeros(())})
+        if self.impl == 'warp':
+            metrics['physics_overflow'] = jp.zeros(())
         return State(data, obs, reward, done, metrics, state_info)
 
     # ------------------------------------------------------------------
@@ -328,7 +331,7 @@ class DiffAnymal(MjxEnv):
             data_m = self._pipeline_step_dr(
                 ps.replace(qpos=ps.qpos.at[7:].add(-eps_q), qvel=ps.qvel.at[6:].add(-eps_v)),
                 f_action, env_sys)
-            data = jax.tree_util.tree_map(
+            data = physics.tree_map_batched(
                 lambda a, b: 0.5 * (a + b) if jp.issubdtype(a.dtype, jp.floating) else a,
                 data_p, data_m)
         else:
@@ -368,7 +371,7 @@ class DiffAnymal(MjxEnv):
         obs   = self._get_obs(data.qpos, data.qvel, x, xd, state.info, phase_rad)
         done, term_reasons = R.check_termination(x, obs, data, self.termination_height, self.early_termination)
 
-        data = jax.tree_util.tree_map(
+        data = physics.tree_map_batched(
             lambda v: _safe_nan_to_num(v) if jp.issubdtype(v.dtype, jp.floating) else v, data)
         x, xd = self._pos_vel(data)
         obs   = self._get_obs(data.qpos, data.qvel, x, xd, state.info, phase_rad)
@@ -422,6 +425,8 @@ class DiffAnymal(MjxEnv):
             state.metrics[k] = reward_tuple[k]
         for k, v in term_reasons.items():
             state.metrics[k] = v
+        if self.impl == 'warp':
+            state.metrics['physics_overflow'] = physics.overflow_frac(data)
 
         # curriculum: anneal leg-scale lower bound over training
         rng, key_ls = jax.random.split(state.info['rng'])
