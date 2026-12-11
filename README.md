@@ -7,6 +7,9 @@
 
 A JAX-based recurrent reinforcement learning library. Supports LSTM, GRU, and GTrXL (Gated Transformer-XL) sequence models with PPO and A2C. Built for use with MuJoCo/MJX environments and designed around asymmetric actor-critic training.
 
+## why does it exist?
+recurrl-jax was originally developed during an internship at [JRL Lab](https://jrl.cnrs.fr) (CNRS-AIST JRL, UMI3218/RL), where it was used for dexterous manipulation research with the LEAP hand. first for learning purposes, then out of necessity for recurrent nets with JAX and MuJoCo-like models and finally being able to customize each needed part of the pipeline. I enjoy the simplicity of other libraries, but sometimes research calls for one to get their hands dirty.
+
 ## features
 
 - **sequence models**: MLP (non-recurrent), multi-layer LSTM, GRU, and GTrXL (experimental) with correct episode boundary resets
@@ -59,10 +62,6 @@ recurrl_jax/
 ├── trainers/        # Trainer, BaseTrainer
 └── utils/           # wrappers, logging, video, quat math, running stats
 ```
-
-## background
-
-recurrl-jax was originally developed during an internship at [JRL Lab](https://jrl.cnrs.fr) (CNRS-AIST JRL, UMI3218/RL), where it was used for dexterous manipulation research with the LEAP hand.
 
 ## acknowledgments
 
