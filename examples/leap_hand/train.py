@@ -50,6 +50,9 @@ def make_env(env_config, trainer_config, global_config):
         action_ema_alpha=env_config.get('action_ema_alpha', 0.0),
         grasp_cache_path=env_config.get('grasp_cache_path', None),
         update_norm_stats=True,
+        impl=env_config.get('impl', 'jax'),
+        nacon_per_env=env_config.get('nacon_per_env', None),
+        njmax=env_config.get('njmax', None),
     )
 
     # wrap with episode statistics tracker
@@ -71,6 +74,9 @@ def make_eval_env(env_config, trainer_config, global_config, train_envs):
         grasp_cache_path=env_config.get('grasp_cache_path', None),
         shared_running_mean_std=shared_rms,
         update_norm_stats=False,  # don't update stats during eval
+        impl=env_config.get('impl', 'jax'),
+        nacon_per_env=env_config.get('nacon_per_env', None),
+        njmax=env_config.get('njmax', None),
     )
 
     # squeeze wrapper to remove batch dimension for evaluation
