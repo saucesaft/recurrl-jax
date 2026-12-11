@@ -307,7 +307,8 @@ class Trainer(BaseTrainer):
                                 lr_min=lr_min,
                                 lr_max=lr_max,
                                 use_asymmetric_obs=use_asymmetric_obs,
-                                policy_obs_dim=policy_obs_dim)
+                                policy_obs_dim=policy_obs_dim,
+                                noise_hold=self.trainer_config.get('noise_hold', 1))
 
 
         self.agent.reset(params_key,self.random_key)
