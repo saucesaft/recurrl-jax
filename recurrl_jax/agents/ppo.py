@@ -28,13 +28,14 @@ class PPOAgent(BaseAgent):
                         target_kl=None,sequence_length=None, is_continuous=False,
                         log_std_min=-5.0, log_std_max=2.0,
                         adaptive_lr=False, kl_threshold=0.02, lr_min=1e-6, lr_max=1e-2,
-                        use_asymmetric_obs=True, policy_obs_dim=102) -> None:
+                        use_asymmetric_obs=True, policy_obs_dim=102, noise_hold=1) -> None:
 
         super(PPOAgent,self).__init__(train_envs=train_envs,eval_env=eval_env,rollout_len=num_steps,repr_model_fn=repr_model_fn,seq_model_fn=seq_model_fn,
                         actor_fn=actor_fn,critic_fn=critic_fn,use_gumbel_sampling=True,sequence_length=sequence_length, is_continuous=is_continuous,
                         use_asymmetric_obs=use_asymmetric_obs, policy_obs_dim=policy_obs_dim)
 
         self.arg_max = True
+        self.noise_hold = int(noise_hold)   # exploration noise held for this many steps (BaseAgent._sample_keys)
         self.optimizer=optimizer
         self.num_envs = self.env.num_envs
         self.gamma = gamma

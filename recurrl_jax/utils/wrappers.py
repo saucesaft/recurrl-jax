@@ -68,11 +68,17 @@ class MJXGymWrapper(gym.Env):
         reward_scale: float = 1.0,
         shared_running_mean_std=None,
         update_norm_stats: bool = True,
+        norm_pin=None,
     ):
         self.num_envs = num_envs
         self.reward_scale = reward_scale
         self.normalize_obs = normalize_obs
         self.update_norm_stats = update_norm_stats
+        # norm_pin: (idx, mean, var) -- observation dims whose normalizer statistics are
+        # held at fixed values instead of the running estimate (e.g. a command whose
+        # training distribution starts narrow and widens: a running std near 0 would turn
+        # the first wider values into inputs of hundreds of standard deviations)
+        self.norm_pin = None if norm_pin is None else tuple(jnp.asarray(a) for a in norm_pin)
         self.policy_obs_dim = policy_obs_dim if policy_obs_dim is not None else obs_dim
         self.action_dim = action_dim
 
@@ -95,6 +101,8 @@ class MJXGymWrapper(gym.Env):
                 if shared_running_mean_std is not None
                 else RunningMeanStd(shape=(self.policy_obs_dim,))
             )
+            if self.norm_pin is not None:
+                self.running_mean_std.state = self._pin_stats(self.running_mean_std.state)
 
         self._functional_step_jit = jax.jit(self.functional_step)
 
@@ -173,11 +181,19 @@ class MJXGymWrapper(gym.Env):
 
         return obs, reward, termination, truncation, info
 
+    def _pin_stats(self, stats):
+        """hold the norm_pin dims of (mean, var, count) at their fixed values."""
+        if self.norm_pin is None:
+            return stats
+        idx, mean, var = self.norm_pin
+        m, v, c = stats
+        return m.at[idx].set(mean), v.at[idx].set(var), c
+
     def _normalize_fn(self, stats, obs):
         """pure normalize; returns (obs, updated stats)."""
         policy_obs = obs[:, :self.policy_obs_dim]
         if self.update_norm_stats:
-            stats = rms_update(stats, policy_obs)
+            stats = self._pin_stats(rms_update(stats, policy_obs))
         normalized = rms_normalize(stats, policy_obs, self.running_mean_std.epsilon)
         if self.policy_obs_dim < obs.shape[-1]:
             normalized = jnp.concatenate([normalized, obs[:, self.policy_obs_dim:]], axis=-1)
@@ -189,6 +205,7 @@ class MJXGymWrapper(gym.Env):
         policy_obs = obs[:, :self.policy_obs_dim]
         if self.update_norm_stats:
             self.running_mean_std.update(policy_obs)
+            self.running_mean_std.state = self._pin_stats(self.running_mean_std.state)
         normalized = self.running_mean_std.normalize(policy_obs)
         if self.policy_obs_dim < obs.shape[-1]:
             return jnp.concatenate([normalized, obs[:, self.policy_obs_dim:]], axis=-1)

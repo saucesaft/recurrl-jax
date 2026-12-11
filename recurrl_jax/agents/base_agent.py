@@ -91,6 +91,11 @@ class BaseAgent:
             self.sequence_length=sequence_length
         self.seq_fn,self.seq_init=seq_model_fn
         self.use_gumbel_sampling=use_gumbel_sampling
+        # exploration noise hold: the Gaussian noise sample behind the action is
+        # kept for this many consecutive steps (1 = fresh noise every step).
+        # the per-step log_prob is unchanged: every action is still a sample of
+        # that step's Gaussian, only the samples are correlated in time.
+        self.noise_hold=1
         self.ac_model=nn.vmap(ActorCriticModel,
                               variable_axes={'params': None},
                                 split_rngs={'params': False})(repr_model_fn,self.seq_fn,actor_fn,critic_fn,
@@ -172,13 +177,26 @@ class BaseAgent:
         else:
             return jax.random.categorical(random_key,act_logits).squeeze(axis=-1)
 
-    def _policy_step(self,params,random_key,o_tick,term_tick,h_tickminus1):
-        # one acting step for all envs: forward pass + action sampling
-        model_key,sample_key=jax.random.split(random_key)
+    def _policy_step(self,params,random_key,o_tick,term_tick,h_tickminus1,sample_key=None):
+        # one acting step for all envs: forward pass + action sampling.
+        # sample_key overrides the per-step sampling key (noise hold, see _sample_keys)
+        model_key,default_sample_key=jax.random.split(random_key)
         act_logits,v_tick,htick=self.actor_critic_fn(model_key,params,jnp.expand_dims(o_tick,1),jnp.expand_dims(term_tick,1),
                                                      h_tickminus1)
-        acts_tick=self._sample_actions(sample_key,act_logits)
+        acts_tick=self._sample_actions(default_sample_key if sample_key is None else sample_key,act_logits)
         return acts_tick,act_logits,v_tick,htick
+
+    def _sample_keys(self,random_key):
+        """per-step sampling keys for one rollout under the noise hold, or None
+        when noise_hold <= 1 (the per-step split in _policy_step is used).
+        consecutive blocks of noise_hold steps share a key, so the underlying
+        Gaussian sample is the same while the mean follows the state."""
+        hold=int(self.noise_hold)
+        if hold<=1:
+            return None
+        blocks=-(-self.rollout_len//hold)
+        keys=jax.random.split(jax.random.fold_in(random_key,0x5eed),blocks)
+        return jnp.repeat(keys,hold,axis=0)[:self.rollout_len]
 
     def _assemble_batch(self,steps,carry,v_last,hiddens):
         # steps: per-step records shaped num_actorsXrollout_lenX*...; append
@@ -206,9 +224,13 @@ class BaseAgent:
         matches the python-loop unroll exactly."""
         num_seqs=self.rollout_len//self.sequence_length
 
-        def env_step(c,step_key):
+        sample_keys=self._sample_keys(random_key)
+        held=sample_keys is not None
+
+        def env_step(c,keys):
             env_fstate,carry=c
-            acts_tick,act_logits,v_tick,htick=self._policy_step(params,step_key,carry['o'],carry['term'],carry['h'])
+            step_key,sample_key=keys if held else (keys,None)
+            acts_tick,act_logits,v_tick,htick=self._policy_step(params,step_key,carry['o'],carry['term'],carry['h'],sample_key)
             env_fstate,o_tickplus1,r_tickplus1,term_tickplus1,trunc_tickplus1,info=self.env.functional_step(env_fstate,acts_tick)
             record={
                 'observations':carry['o'],
@@ -237,6 +259,8 @@ class BaseAgent:
 
         step_keys=jax.random.split(random_key,self.rollout_len+1)
         seq_keys=step_keys[:-1].reshape((num_seqs,self.sequence_length)+step_keys.shape[1:])
+        if held:
+            seq_keys=(seq_keys,sample_keys.reshape((num_seqs,self.sequence_length)+sample_keys.shape[1:]))
         (env_fstate,carry),(records,hiddens)=jax.lax.scan(seq_step,(env_fstate,carry),seq_keys)
 
         # (num_seqs, sequence_length, num_envs, ...) -> (rollout_len, num_envs, ...)
@@ -267,12 +291,14 @@ class BaseAgent:
         infos=[]
         # same key schedule as _scan_rollout
         step_keys=jax.random.split(random_key,self.rollout_len+1)
+        sample_keys=self._sample_keys(random_key)
         for t in range(self.rollout_len):
             step_key=step_keys[t]
+            sample_key=None if sample_keys is None else sample_keys[t]
             #add hidden state for each sequence
             if t%self.sequence_length==0:
                 hiddens.append(carry['h'])
-            acts_tick,act_logits,v_tick,htick=self._policy_step_jit(self.params,step_key,carry['o'],carry['term'],carry['h'])
+            acts_tick,act_logits,v_tick,htick=self._policy_step_jit(self.params,step_key,carry['o'],carry['term'],carry['h'],sample_key)
             #take a step in the environment
             o_tickplus1,r_tickplus1,term_tickplus1,trunc_tickplus1,info=self.env.step(acts_tick)
 
