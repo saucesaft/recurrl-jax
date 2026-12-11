@@ -38,6 +38,7 @@ import jax.numpy as jnp
 import jax.random as jr
 from mujoco import mjx
 
+from recurrl_jax.utils import physics
 from recurrl_jax.utils.domain_randomization import get_batched_fields, re_randomize_on_reset
 from recurrl_jax.utils.quat_utils import rotate_vec_by_quat
 
@@ -135,6 +136,8 @@ def mjx_training_step(
     model_groups: tuple = (),
     group_sizes: tuple = (),
     group_batched_fields: tuple = (),
+    # warp only: unbatched physics.make_data template used for resets
+    data_template=None,
 ):
     # 1. apply actions as offsets from default pose
     default_pose = jnp.array(spec.default_pose)
@@ -144,6 +147,9 @@ def mjx_training_step(
     #    when multi-model stepping is active (group_sizes non-empty)
     _batched_fields = get_batched_fields(dr_params) if use_domain_randomization else ()
     _multi_model = len(group_sizes) > 0
+    _warp = physics.is_warp(data_batch)
+    if _warp and _multi_model:
+        raise NotImplementedError("multi-model groups are not supported with impl='warp'")
 
     def physics_step(_, data):
         if _multi_model:
@@ -201,9 +207,13 @@ def mjx_training_step(
                 jnp.logical_and(a2, b1),
             )
 
-        state['contact'] = jax.vmap(check_contact)(
-            new_data.contact.geom1, new_data.contact.geom2
-        )
+        if _warp:
+            state['contact'] = physics.env_contacts(
+                new_data, spec.contact_geom_ids, _oid, qpos.shape[0])
+        else:
+            state['contact'] = jax.vmap(check_contact)(
+                new_data.contact.geom1, new_data.contact.geom2
+            )
 
     # 5. sensor data
     if spec.sensor_ids:
@@ -236,6 +246,7 @@ def mjx_training_step(
         model_groups=model_groups,
         group_sizes=group_sizes,
         group_batched_fields=group_batched_fields,
+        data_template=data_template,
     )
 
     def no_reset(k, m, d, mask, ec):
@@ -276,13 +287,19 @@ def _mjx_reset_jit(
     model_groups: tuple = (),
     group_sizes: tuple = (),
     group_batched_fields: tuple = (),
+    data_template=None,
 ):
     """generic reset: fresh data, env-specific state init, DR re-randomize."""
     num_envs = reset_mask.shape[0]
 
     # create fresh mjx data for each env (using its own model slice if DR, or its
-    # per-group model when multi-model stepping is active)
-    if len(group_sizes) > 0:
+    # per-group model when multi-model stepping is active). warp data can't be
+    # built inside a trace, so it comes from a template made at env init.
+    if physics.is_warp(data_batch):
+        if data_template is None:
+            raise ValueError("impl='warp' needs data_template (physics.make_data)")
+        fresh_data = data_template
+    elif len(group_sizes) > 0:
         fresh_data = _grouped_make_data(model_groups, group_sizes, group_batched_fields)
     elif use_domain_randomization:
         _batched_fields = get_batched_fields(dr_params)
@@ -300,11 +317,7 @@ def _mjx_reset_jit(
         fresh_data = jax.vmap(lambda _: mjx.make_data(mjx_model))(jnp.arange(num_envs))
 
     # mask-merge: only overwrite resetting envs
-    def select(fresh, old):
-        mask = reset_mask.reshape((num_envs,) + (1,) * (fresh.ndim - 1))
-        return jnp.where(mask, fresh, old)
-
-    data_batch = jax.tree_util.tree_map(select, fresh_data, data_batch)
+    data_batch = physics.tree_where(reset_mask, fresh_data, data_batch)
 
     # env-specific: set qpos / qvel / ctrl for resetting envs
     key, reset_key = jr.split(key)

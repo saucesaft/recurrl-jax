@@ -15,8 +15,12 @@ class LeapHandGymWrapper(MJXGymWrapper):
         action_scale: float = 0.6,
         action_ema_alpha: float = 0.0,
         grasp_cache_path: str = None,
+        impl: str = 'jax',
+        nacon_per_env: int = None,
+        njmax: int = None,
         **kwargs,
     ):
+        self._physics_kwargs = dict(impl=impl, nacon_per_env=nacon_per_env, njmax=njmax)
         self._use_dr = use_domain_randomization
         self._action_scale = action_scale
         self._action_ema_alpha = action_ema_alpha
@@ -32,6 +36,7 @@ class LeapHandGymWrapper(MJXGymWrapper):
             action_ema_alpha=self._action_ema_alpha,
             use_domain_randomization=self._use_dr,
             grasp_cache_path=self._grasp_cache_path,
+            **self._physics_kwargs,
         )
 
     def _get_obs(self) -> jnp.ndarray:

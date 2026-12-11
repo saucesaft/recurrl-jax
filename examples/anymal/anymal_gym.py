@@ -11,7 +11,7 @@ class BraxAnymalEnv:
     """vectorized wrapper around anymal env with auto-reset."""
 
     def __init__(self, num_envs: int, key: jax.Array, **env_kwargs):
-        self.env = DiffAnymal(**env_kwargs)
+        self.env = DiffAnymal(num_envs=num_envs, **env_kwargs)
         self.num_envs = num_envs
         self.key = key
         self.state = None

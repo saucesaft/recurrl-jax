@@ -10,6 +10,8 @@ import numpy as np
 
 from brax.base import Base, Motion, Transform
 
+from recurrl_jax.utils import physics
+
 
 @struct.dataclass
 class State(Base):
@@ -28,16 +30,21 @@ class MjxEnv:
         self,
         mj_model: mujoco.MjModel,
         physics_steps_per_control_step: int = 1,
+        impl: str = 'jax',
+        num_envs: int = 1,
+        nacon_per_env: int = None,
+        njmax: int = None,
         **kwargs,
     ):
         self.model = mj_model
-        self.data = mujoco.MjData(mj_model)
-        self.sys = mjx.put_model(mj_model)
+        self.impl = impl
+        self.sys = physics.put_model(mj_model, impl)
+        # warp sizes its shared contact pool for the whole batch
+        self._data_template = physics.make_data(mj_model, impl, num_envs, nacon_per_env, njmax)
         self._physics_steps_per_control_step = physics_steps_per_control_step
 
     def pipeline_init(self, qpos: jax.Array, qvel: jax.Array) -> mjx.Data:
-        data = mjx.put_data(self.model, self.data)
-        data = data.replace(qpos=qpos, qvel=qvel, ctrl=jp.zeros(self.sys.nu))
+        data = self._data_template.replace(qpos=qpos, qvel=qvel, ctrl=jp.zeros(self.sys.nu))
         data = mjx.forward(self.sys, data)
         return data
 

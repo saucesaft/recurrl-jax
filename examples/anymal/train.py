@@ -18,6 +18,13 @@ logger = logging.getLogger(__name__)
 
 _train_env_ref = [None]
 
+def physics_kwargs(env_config):
+    return dict(
+        impl=env_config.get('impl', 'jax'),
+        nacon_per_env=env_config.get('nacon_per_env', None),
+        njmax=env_config.get('njmax', None),
+    )
+
 def make_env(env_config, trainer_config, global_config):
     num_envs = env_config.get('num_envs', trainer_config.get('num_envs', 512))
     env = rjx_anymal.AnymalGymWrapper(
@@ -26,6 +33,7 @@ def make_env(env_config, trainer_config, global_config):
         action_scale=env_config.get('action_scale', 0.5),
         cmd_scale_curriculum_steps=env_config.get('cmd_scale_curriculum_steps', 20_000_000),
         s_afilt_buf=2,
+        **physics_kwargs(env_config),
     )
     env = rjxw.VectorEpisodeStatisticsWrapper(env)
     _train_env_ref[0] = env
@@ -40,6 +48,7 @@ def make_eval_env(env_config, trainer_config, global_config, train_envs):
         cmd_scale_curriculum_steps=0,
         shared_running_mean_std=shared_rms,
         update_norm_stats=False,
+        **physics_kwargs(env_config),
     )
     # NOTE: no SqueezeWrapper here -- BaseAgent.evaluate() is vectorized and
     # expects a batched (num_envs, obs_dim) eval_env even at num_envs=1;

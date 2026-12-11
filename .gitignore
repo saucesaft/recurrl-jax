@@ -41,3 +41,9 @@ wandb/
 # JAX / XLA cache
 .jax_cache/
 /tmp/
+benchmarks/.venv-mjlab/
+
+# local runs / third-party checkouts
+checkpoints_*/
+MUJOCO_LOG.TXT
+examples/mujoco_menagerie/

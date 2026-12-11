@@ -10,6 +10,7 @@ from mujoco import mjx
 
 from examples.leap_hand.rewards import compute_total_reward, check_termination
 from examples.leap_hand.domain_randomization_model import build_leap_hand_dr_params
+from recurrl_jax.utils import physics
 from recurrl_jax.utils.domain_randomization import create_batched_randomized_models
 from recurrl_jax.utils.mjx_env import EnvSpec, mjx_training_step, _mjx_reset_jit
 
@@ -126,7 +127,8 @@ def _leap_reset_state_fn(key, data_batch, reset_mask, spec, use_dr, base_mjx, gr
 class MJXLeapHandEnv:
     def __init__(self, xml_path: str, num_envs: int, key: jax.Array,
                  action_scale: float = 0.6, use_domain_randomization: bool = False,
-                 grasp_cache_path: str = None, action_ema_alpha: float = 0.0):
+                 grasp_cache_path: str = None, action_ema_alpha: float = 0.0,
+                 impl: str = 'jax', nacon_per_env: int = None, njmax: int = None):
         self.mjx_path = epath.Path(xml_path).as_posix()
         self.num_envs = num_envs
         self.key = key
@@ -152,7 +154,10 @@ class MJXLeapHandEnv:
 
         self.mj_model = mujoco.MjModel.from_xml_path(self.mjx_path)
         self.mj_data = mujoco.MjData(self.mj_model)
-        self.mjx_model = mjx.put_model(self.mj_model)
+        self.mjx_model = physics.put_model(self.mj_model, impl)
+        # warp data is built from a template (shared contact pool for the batch)
+        self.data_template = (physics.make_data(self.mj_model, impl, num_envs, nacon_per_env, njmax)
+                              if impl == 'warp' else None)
 
         self.if_tip_id = mujoco.mj_name2id(self.mj_model, mujoco.mjtObj.mjOBJ_SITE, "if_tip")
         self.mf_tip_id = mujoco.mj_name2id(self.mj_model, mujoco.mjtObj.mjOBJ_SITE, "mf_tip")
@@ -180,9 +185,12 @@ class MJXLeapHandEnv:
         else:
             batched_model = self.mjx_model
 
-        mjx_data_batch = jax.vmap(lambda _: mjx.make_data(self.mjx_model))(
-            jnp.arange(self.num_envs)
-        )
+        if self.data_template is not None:
+            mjx_data_batch = physics.batch_data(self.data_template, self.num_envs)
+        else:
+            mjx_data_batch = jax.vmap(lambda _: mjx.make_data(self.mjx_model))(
+                jnp.arange(self.num_envs)
+            )
         return batched_model, mjx_data_batch
 
     def step(self, actions: jnp.ndarray):
@@ -219,6 +227,7 @@ class MJXLeapHandEnv:
             action_scale=self.action_scale,
             extra_cache=self.grasp_cache,
             extra_cache_size=self.grasp_cache_size,
+            data_template=self.data_template,
         )
 
         self.mjx_data_batch = new_data
@@ -252,6 +261,7 @@ class MJXLeapHandEnv:
             extra_cache_size=self.grasp_cache_size,
             spec=self.spec,
             reset_state_fn=_leap_reset_state_fn,
+            data_template=self.data_template,
         )
 
         self.progress_buf = jnp.where(reset_mask, 0, self.progress_buf)

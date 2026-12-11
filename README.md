@@ -5,7 +5,7 @@
 [![MuJoCo](https://img.shields.io/badge/MuJoCo-3.3%2B-green)](https://github.com/google-deepmind/mujoco)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 
-A JAX-based recurrent reinforcement learning library. Supports LSTM, GRU, and GTrXL (Gated Transformer-XL) sequence models with PPO and A2C. Built for use with MuJoCo/MJX environments and designed around asymmetric actor-critic training.
+A JAX-based recurrent reinforcement learning library. Supports LSTM, GRU, and GTrXL (Gated Transformer-XL) sequence models with PPO and A2C. Built for use with MuJoCo/MJX/MJWarp environments and designed around asymmetric actor-critic training.
 
 ## features
 
@@ -13,6 +13,7 @@ A JAX-based recurrent reinforcement learning library. Supports LSTM, GRU, and GT
 - **agents**: PPO (with adaptive LR, minibatch BPTT) and A2C
 - **asymmetric actor-critic**: policy obs and privileged obs split at the model level
 - **domain randomization**: per-environment batched MJX model randomization
+- **physics backends**: MJX's JAX backend (default) or MuJoCo Warp on NVIDIA GPUs (`task.impl=warp`)
 - **training**: configurable via Hydra, Orbax checkpointing, and video recording
 
 ## examples
@@ -33,6 +34,8 @@ Quadrupedal locomotion for the ANYmal C robot.
 ```bash
 # from the repository root
 uv run python -m examples.anymal.train
+# with the MuJoCo Warp backend
+uv run python -m examples.anymal.train task.impl=warp
 ```
 
 ### pendulum
@@ -57,7 +60,7 @@ recurrl_jax/
 │   ├── rnns/        # LSTM, GRU (multi-layer)
 │   └── transformers/  # GTrXL
 ├── trainers/        # Trainer, BaseTrainer
-└── utils/           # wrappers, logging, video, quat math, running stats
+└── utils/           # wrappers, physics backends, logging, video, quat math, running stats
 ```
 
 ## background
